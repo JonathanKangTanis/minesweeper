@@ -1,0 +1,7 @@
+# Only the website is published. Everything else stays local.
+/*
+!/.gitignore
+!/.nojekyll
+!/README.md
+!/index.html
+!/mines/
