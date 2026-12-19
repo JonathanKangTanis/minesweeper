@@ -20,7 +20,7 @@ button:focus-visible,input:focus-visible,a:focus-visible,canvas:focus-visible{ou
 #gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}#fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .sweeping #gl{cursor:none}.looking #gl{cursor:grab}
 #broom{position:absolute;left:0;top:0;width:92px;height:118px;pointer-events:none;display:none;transform-origin:30px 108px;will-change:transform}
-#tools{justify-content:space-between;flex-wrap:nowrap}#tools label{min-width:0;white-space:nowrap}#tools input{min-width:50px;flex:0 1 190px}#tools button{white-space:nowrap}.tools{display:flex;flex-wrap:wrap;gap:8px 14px;padding:0 5px;align-items:center}
+#tools{justify-content:space-between;flex-wrap:nowrap}#tools label{min-width:0;white-space:nowrap}#tools input{min-width:50px;flex:0 1 190px}#tools button{white-space:nowrap}.pair{display:none}.touch .pair{display:flex}@media(max-width:700px){.touch #tools{flex-wrap:wrap}.touch #tools label{order:3;flex:1 0 100%}.touch #tools input{flex:1}}.tools{display:flex;flex-wrap:wrap;gap:8px 14px;padding:0 5px;align-items:center}
 label{display:flex;align-items:center;gap:6px}input[type=range]{width:190px;accent-color:var(--bar)}
 .status{display:flex;gap:4px;margin:0 5px 3px}.status>div{border:2px solid;border-color:var(--lo) var(--hi) var(--hi) var(--lo);padding:3px 8px;min-height:26px;font-variant-numeric:tabular-nums}.status>div{flex:1;min-width:0;font-size:12px}@media(max-width:700px){.status>div{font-size:10.5px;line-height:1.25;padding:2px 5px}#goal{font-size:12px}}
 .dlg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(470px,calc(100% - 20px));max-height:calc(100% - 20px);overflow:auto;background:var(--g);border:3px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);padding:3px;z-index:5}
@@ -47,7 +47,7 @@ button:disabled{color:#82827e;cursor:default}#load[hidden]{display:none}#list{di
 </div>
 <div class="dlg" id="rsd" hidden role="dialog" aria-labelledby="rh"><h2 id="rh">Reset the map?</h2><div class="b"><p>All swept mines go back to flags.</p><div class="r"><button id="rsy">Reset</button><button data-x>Cancel</button></div></div></div>
 <div class="tools mapui" id="mtools"><button id="zi">Zoom in</button><button id="zo">Whole map</button><button id="rs">Reset</button></div>
-<div class="tools game" id="tools"><label for="gr">Tile visibility <input type="range" id="gr" min="0" max="1" step=".02" value=".3"></label><button data-map>Return to Map</button></div>
+<div class="tools game" id="tools"><div class="pair" role="group" aria-label="What one finger does"><button id="tS" aria-pressed="true">Sweep</button><button id="tV" aria-pressed="false">Move view</button></div><label for="gr">Tile visibility <input type="range" id="gr" min="0" max=".5" step=".01" value=".17"></label><button data-map>Return to Map</button></div>
 <div class="status"><div id="st"></div></div>
 </div>
 <script>
@@ -71,7 +71,7 @@ const EYES='<ellipse cx="17.5" cy="20" rx="2.4" ry="3.2"/><ellipse cx="30.5" cy=
 const FACE={idle:EYES+`<path d="M15 35q9-9 18 0" ${LN}/>`,busy:EYES+`<path d="M15 35q9-9 18 0" ${LN}/>`,done:`<path d="M13 28q11 13 22 0" ${LN}/><path d="M4.5 18 12 16M43.5 18 36 16M20 17h8" ${LN}/><path d="M10 15h13q.5 10-6.500 10T10 15ZM25 15h13q0 10-6.500 10T25 15Z"/>`};
 let fs="";function face(s){if(s===fs)return;fs=s;if(INFO)$("goal").textContent=s==="done"?"Mine swept":"Sweep away the mine";$("face").innerHTML='<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="#ffe600" stroke="#000" stroke-width="2.4"/>'+FACE[s]+'</svg>'}
 // ---------- state ----------
-let hA,hB,mask,gl,P,U={},tex={},nIdx,ready=false,dirty=true,me,area=0,left=0,R=340,hover=null,t0=0,tEnd=0,auto=null,done=false,swDirty=true;
+let hA,hB,mask,gl,P,U={},tex={},nIdx,ready=false,dirty=true,me,area=0,left=0,R=340,viewing=false,hover=null,t0=0,tEnd=0,auto=null,done=false,swDirty=true;
 const V0=()=>{const a=innerWidth/Math.max(1,innerHeight);return{yaw:.22,pit:.86,d:a<.8?17500*Math.max(1,META?META.w/940:1):INFO&&INFO.view?INFO.view[0]:11800,t:a<.8?[0,0,0]:INFO&&INFO.view?INFO.view.slice(1):[-60,60,420]}};let V=V0();
 const VS=`#version 300 es
 precision highp float;precision highp sampler2D;uniform sampler2D a,b,s;uniform mat4 M;uniform vec2 S;uniform float ex,z0;uniform ivec2 G;uniform int q;out vec2 uv;out float dh;
@@ -124,9 +124,10 @@ function stroke(a,b){const n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1]
 function count(){let s=0;for(let i=0;i<sw.length;i++)if(me[i])s+=sw[i]>127?1:0;left=1-s/area;led("l1",left*META.ha,"Hectares of mine left:");if(left<.02&&!done&&!auto)sweepAll(true)}
 function sweepAll(){if(auto||done)return;start();let xs=0;auto={x:-40,end:false}}
 function start(){if(!t0&&!done)t0=performance.now()}
+function aim(v){viewing=v;$("tS").setAttribute("aria-pressed",!v);$("tV").setAttribute("aria-pressed",v);if(v)hover=null;look(v||done);dirty=true} // touch screens: one finger sweeps or turns the view
 function look(on){stage.classList.toggle("sweeping",!on);stage.classList.toggle("looking",on);if(on)broom(null)} // looking: the normal pointer is back
 function finish(){done=true;look(true);tEnd=performance.now();face("done");const s=Math.round((tEnd-t0)/1000);$("wt").innerHTML=`You cleared ${Math.round(META.ha).toLocaleString("en-US")} hectares in ${s} second${s===1?"":"s"}. ${INFO.finish}`;markSwept(META.id);$("win2").hidden=false}
-function reset(){sw.fill(0);swDirty=dirty=true;done=false;look(false);auto=null;t0=0;tEnd=0;dust.length=0;$("win2").hidden=true;face("idle");led("l2",0,"Seconds:");count()}
+function reset(){sw.fill(0);swDirty=dirty=true;done=false;aim(false);auto=null;t0=0;tEnd=0;dust.length=0;$("win2").hidden=true;face("idle");led("l2",0,"Seconds:");count()}
 const dust=[];function puff(x,y,dx){for(let i=0;i<(matchMedia("(prefers-reduced-motion:reduce)").matches?0:4);i++)dust.push({x:x+(Math.random()-.5)*46,y:y+(Math.random()-.3)*16,vx:Math.max(-3,Math.min(3,dx*.12))+(Math.random()-.5)*1.4,vy:-Math.random()*1.3,r:4+Math.random()*9,l:1});if(dust.length>220)dust.splice(0,dust.length-220)}
 // ---------- drawing ----------
 let last=0,bang=0;
@@ -135,18 +136,18 @@ function frame(now){requestAnimationFrame(frame);if(!ready)return;const dt=Math.
  if(t0&&!done)led("l2",(now-t0)/1000,"Seconds:");
  const dpr=Math.min(small?1.6:2,devicePixelRatio||1),w=Math.round(stage.clientWidth*dpr),h=Math.round(stage.clientHeight*dpr);if(cv.width!==w||cv.height!==h){cv.width=fx.width=w;cv.height=fx.height=h;dirty=true}
  if(swDirty){gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,tex.s);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,SW,SH,gl.RED,gl.UNSIGNED_BYTE,sw);swDirty=false;count()}
- if(dirty){dirty=false;gl.viewport(0,0,w,h);gl.clearColor(.80,.85,.87,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniformMatrix4fv(U.M,false,camera());gl.uniform1f(U.ex,ex());gl.uniform1f(U.hs,1.5);gl.uniform1f(U.grid,+$("gr").value);gl.uniform1f(U.rad,hover&&!done?R:0);if(hover)gl.uniform2f(U.cur,hover[0]*C,hover[1]*C);gl.drawElements(gl.TRIANGLES,nIdx,gl.UNSIGNED_INT,0);
+ if(dirty){dirty=false;gl.viewport(0,0,w,h);gl.clearColor(.80,.85,.87,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniformMatrix4fv(U.M,false,camera());gl.uniform1f(U.ex,ex());gl.uniform1f(U.hs,1.5);gl.uniform1f(U.grid,+$("gr").value);gl.uniform1f(U.rad,hover&&!done&&!viewing?R:0);if(hover)gl.uniform2f(U.cur,hover[0]*C,hover[1]*C);gl.drawElements(gl.TRIANGLES,nIdx,gl.UNSIGNED_INT,0);
 }
  if(dust.length||frame.d){const g=fx.getContext("2d");g.clearRect(0,0,w,h);g.save();g.scale(dpr,dpr);for(let i=dust.length;i--;){const p=dust[i],k=dt/16;p.x+=p.vx*k;p.y+=p.vy*k;p.r+=.35*k;p.l-=.028*k;if(p.l<=0){dust.splice(i,1);continue}g.fillStyle=`rgba(226,212,188,${p.l*.42})`;g.beginPath();g.arc(p.x,p.y,p.r,0,7);g.fill()}g.restore();frame.d=dust.length>0}}
 // ---------- input ----------
 const pts=new Map();let prev=null,mode=null,pin=null;const bro=$("broom");let ang=0;
 const loc=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
-function broom(p,dx=0,on=false){if(!p||done){bro.style.display="none";return}bro.style.display="block";const s=bro.clientWidth/92;ang+=((on?Math.max(-26,Math.min(26,dx*2.2))+Math.sin(performance.now()/55)*9:0)-ang)*.35;bro.style.transform=`translate(${p[0]-24*s}px,${p[1]-106*s}px) rotate(${ang}deg)`}
+function broom(p,dx=0,on=false){if(!p||done||viewing){bro.style.display="none";return}bro.style.display="block";const s=bro.clientWidth/92;ang+=((on?Math.max(-26,Math.min(26,dx*2.2))+Math.sin(performance.now()/55)*9:0)-ang)*.35;bro.style.transform=`translate(${p[0]-24*s}px,${p[1]-106*s}px) rotate(${ang}deg)`}
 function orbit(dx,dy){V.yaw-=dx*.005;V.pit=Math.max(.16,Math.min(1.55,V.pit+dy*.005));dirty=true}
 function pan(dx,dy){const k=V.d*.72/cam.h,c=Math.cos(V.yaw),s=Math.sin(V.yaw),f=dy*k/Math.max(.35,Math.sin(V.pit));V.t[0]=Math.max(-SX*.6,Math.min(SX*.6,V.t[0]-dx*k*c-f*s));V.t[2]=Math.max(-SY*.6,Math.min(SY*.6,V.t[2]+dx*k*s-f*c));dirty=true}
 function zoom(k){V.d=Math.max(phone?2600:2000,Math.min(30000,V.d*k));dirty=true}
 cv.addEventListener("pointerdown",e=>{if(!ready)return;cv.focus({preventScroll:true});try{cv.setPointerCapture(e.pointerId)}catch(_){ }const p=loc(e);pts.set(e.pointerId,p);if(pts.size===2){mode="two";const[a,b]=[...pts.values()];pin={d:Math.hypot(a[0]-b[0],a[1]-b[1]),a:Math.atan2(b[1]-a[1],b[0]-a[0]),c:[(a[0]+b[0])/2,(a[1]+b[1])/2]};broom(null);return}
- if(pts.size>2)return;mode=e.button===1||e.shiftKey?"pan":e.button===2||done?"orbit":"sweep";prev=p;if(mode==="sweep"){hover=camera()&&pick(...p);if(hover){start();face("busy");dab(...hover);prev=[...p,hover];puff(p[0],p[1],0)}broom(p,0,true)}});
+ if(pts.size>2)return;mode=e.button===1||e.shiftKey?"pan":e.button===2||done||viewing?"orbit":"sweep";prev=p;if(mode==="sweep"){hover=camera()&&pick(...p);if(hover){start();face("busy");dab(...hover);prev=[...p,hover];puff(p[0],p[1],0)}broom(p,0,true)}});
 cv.addEventListener("pointermove",e=>{if(!ready)return;const p=loc(e);if(pts.has(e.pointerId))pts.set(e.pointerId,p);
  if(mode==="two"&&pts.size>=2){const[a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]),g=Math.atan2(b[1]-a[1],b[0]-a[0]),c=[(a[0]+b[0])/2,(a[1]+b[1])/2];zoom(pin.d/Math.max(20,d));let t=g-pin.a;t=Math.atan2(Math.sin(t),Math.cos(t));V.yaw+=t;pan(c[0]-pin.c[0],c[1]-pin.c[1]);pin={d,a:g,c};return}
  if(mode==="orbit"&&prev){orbit(p[0]-prev[0],p[1]-prev[1]);prev=p;broom(null);return}if(mode==="pan"&&prev){pan(p[0]-prev[0],p[1]-prev[1]);prev=p;return}
@@ -156,7 +157,7 @@ cv.addEventListener("pointerleave",()=>{if(!pts.size){hover=null;broom(null);dir
 cv.addEventListener("keydown",e=>{const k=e.key,s=e.shiftKey;if(k.startsWith("Arrow")){const x=k==="ArrowLeft"?-1:k==="ArrowRight"?1:0,y=k==="ArrowUp"?-1:k==="ArrowDown"?1:0;s?pan(-x*40,-y*40):orbit(x*24,y*16)}else if(k==="+"||k==="=")zoom(.88);else if(k==="-")zoom(1.14);else return;e.preventDefault()});
 $("face").onclick=()=>{if(ready){reset();V=V0()}else if(!META)home()};$("again").onclick=reset;document.querySelectorAll("[data-map]").forEach(b=>b.onclick=()=>location.hash="");document.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>{b.closest(".dlg").hidden=true;(META?cv:$("mapbox")).focus()});
 addEventListener("keydown",e=>{if(e.key==="Escape")document.querySelectorAll(".dlg").forEach(d=>d.hidden=true)});
-$("gr").oninput=()=>dirty=true;addEventListener("resize",()=>dirty=true);
+$("gr").oninput=()=>dirty=true;$("tS").onclick=()=>aim(false);$("tV").onclick=()=>aim(true);const touch=matchMedia("(pointer:coarse)"),setTouch=()=>document.documentElement.classList.toggle("touch",phone||touch.matches);touch.onchange=setTouch;setTouch();addEventListener("resize",()=>dirty=true);
 // ---------- map: one tile grid, four zoom levels ----------
 const box=$("mapbox"),mc=$("map"),NC=["#808080","#0000ff","#008000","#ff0000","#000080","#800000","#008080","#000000","#808080"],LV=[],TOP=GRID.levels.length-1,KEY="mine-sweeper.swept";
 let swept=new Set;try{swept=new Set(JSON.parse(localStorage.getItem(KEY)||"[]"))}catch(_){}
